@@ -21,8 +21,8 @@ def ask_gemini(prompt: str) -> str:
 
     client = genai.Client(
         vertexai=True,
-        project="",
-        location=""
+        project="ciecai-training-11052026",
+        location="us-central1"
     )
 
     response = client.models.generate_content(
@@ -60,7 +60,7 @@ def summarize_text(text: str) -> str:
 
     client = genai.Client(
         vertexai=True,
-        project="rag-project-495007",
+        project="ciecai-training-11052026",
         location="us-central1"
     )
 
