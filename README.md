@@ -1,23 +1,33 @@
 # mcpvertexai
 
-in vs code to locate config file
+In VS Code, open the Claude Desktop config file:
 
 code %APPDATA%\Claude\claude_desktop_config.json
 
-for mcpclaude install 
+Install the Python dependencies:
 
 pip install mcp fastmcp google-genai grpcio
 
-in claudedesktop config file
+Set your Google API key as an environment variable before starting Claude Desktop:
+
+setx GOOGLE_API_KEY "your-google-api-key"
+
+You can also use `GEMINI_API_KEY` if you prefer that name.
+
+In the Claude Desktop config file:
 
 {
   "mcpServers": {
     "VertexAIMCP": {
       "command": "python",
       "args": [
-        "C:\\vertexragadk\\mcpclaude.py"
+        "C:\\d\\Claude_mcp\\mcpclaude.py"
       ]
     }
+  },
+
+  "env": {
+    "GOOGLE_API_KEY": "your-google-api-key"
   },
 
   "preferences": {

@@ -1,4 +1,7 @@
 import os
+import sys
+import json
+from urllib import error, request
 os.environ["GRPC_ENABLE_FORK_SUPPORT"] = "false"
 
 from datetime import datetime
@@ -10,19 +13,24 @@ from mcp.server.fastmcp import FastMCP
 # =====================================================
 mcp = FastMCP("VertexAIMCP")
 
-# =====================================================
-# GEMINI CLIENT
-# =====================================================
-def get_client():
+def get_gemini_api_client():
     """
-    Create Vertex AI Gemini client
+    Create a Gemini API client using GOOGLE_API_KEY or GEMINI_API_KEY.
     """
 
-    return genai.Client(
-        vertexai=True,
-        project="ciecai-training-11052026",
-        location="us-central1"
-    )
+    api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise ValueError("GOOGLE_API_KEY or GEMINI_API_KEY is not set")
+
+    return genai.Client(api_key=api_key)
+
+def get_ollama_base_url():
+    """
+    Get the local Ollama server URL.
+    """
+
+    return os.getenv("OLLAMA_HOST", "http://localhost:11434").strip().rstrip("/")
 
 
 # =====================================================
@@ -31,20 +39,57 @@ def get_client():
 @mcp.tool()
 def ask_gemini(prompt: str) -> str:
     """
-    Ask Gemini using Vertex AI
+    Ask Gemini using GEMINI_API_KEY.
     """
 
     try:
-
-        client = get_client()
+        client = get_gemini_api_client()
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=prompt
+            model="gemini-2.5-flash",
+            contents=prompt,
         )
 
-        return response.text
+        return response.text or ""
 
+    except Exception as e:
+        return f"Error: {str(e)}"
+
+# =====================================================
+# LOCAL OLLAMA TOOL
+# =====================================================
+@mcp.tool()
+def ask_ollama(prompt: str, model: str = "llama3.1") -> str:
+    """
+    Ask a locally running Ollama model in a simple, conversational way.
+    """
+
+    try:
+        payload = {
+            "model": model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": prompt,
+                }
+            ],
+            "stream": False,
+        }
+
+        req = request.Request(
+            f"{get_ollama_base_url().rstrip('/')}/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        with request.urlopen(req, timeout=120) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        return result.get("message", {}).get("content", "")
+
+    except error.URLError as e:
+        return f"Error: Could not reach Ollama at {get_ollama_base_url()}. Make sure Ollama is running locally. Details: {str(e)}"
     except Exception as e:
         return f"Error: {str(e)}"
 
@@ -60,7 +105,7 @@ def add_numbers(a: int, b: int) -> int:
 
     result = a + b
 
-    print(f"Adding {a} + {b} = {result}")
+    print(f"Adding {a} + {b} = {result}", file=sys.stderr)
 
     return result
 
@@ -76,7 +121,7 @@ def multiply_numbers(a: int, b: int) -> int:
 
     result = a * b
 
-    print(f"Multiplying {a} * {b} = {result}")
+    print(f"Multiplying {a} * {b} = {result}", file=sys.stderr)
 
     return result
 
@@ -118,49 +163,17 @@ def summarize_text(text: str) -> str:
 
     try:
 
-        client = get_client()
+        client = get_gemini_api_client()
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
+            model="gemini-2.5-flash",
             contents=f"Summarize this:\n{text}"
         )
 
-        return response.text
+        return response.text or ""
 
     except Exception as e:
         return f"Error: {str(e)}"
-
-
-# =====================================================
-# TRANSLATION TOOL
-# =====================================================
-@mcp.tool()
-def translate_text(text: str, language: str) -> str:
-    """
-    Translate text into another language
-    """
-
-    try:
-
-        client = get_client()
-
-        prompt = f"""
-        Translate the following text into {language}.
-
-        Text:
-        {text}
-        """
-
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=prompt
-        )
-
-        return response.text
-
-    except Exception as e:
-        return f"Error: {str(e)}"
-
 
 # =====================================================
 # SENTIMENT ANALYSIS TOOL
@@ -173,7 +186,7 @@ def analyze_sentiment(text: str) -> str:
 
     try:
 
-        client = get_client()
+        client = get_gemini_api_client()
 
         prompt = f"""
         Analyze the sentiment of this text.
@@ -188,42 +201,11 @@ def analyze_sentiment(text: str) -> str:
         """
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
+            model="gemini-2.5-flash",
             contents=prompt
         )
 
-        return response.text.strip()
-
-    except Exception as e:
-        return f"Error: {str(e)}"
-
-
-# =====================================================
-# CODE EXPLANATION TOOL
-# =====================================================
-@mcp.tool()
-def explain_code(code: str) -> str:
-    """
-    Explain programming code using Gemini
-    """
-
-    try:
-
-        client = get_client()
-
-        prompt = f"""
-        Explain this code in simple terms.
-
-        Code:
-        {code}
-        """
-
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=prompt
-        )
-
-        return response.text
+        return (response.text or "").strip()
 
     except Exception as e:
         return f"Error: {str(e)}"
@@ -248,64 +230,34 @@ def read_text_file(filepath: str) -> str:
 
 
 # =====================================================
-# AI Q&A TOOL
-# =====================================================
-@mcp.tool()
-def ask_ai(question: str) -> str:
-    """
-    General AI question answering tool
-    """
-
-    try:
-
-        client = get_client()
-
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite",
-            contents=question
-        )
-
-        return response.text
-
-    except Exception as e:
-        return f"Error: {str(e)}"
-
-
-# =====================================================
 # MAIN
 # =====================================================
 if __name__ == "__main__":
 
-    print("\n======================================")
-    print(" Vertex AI MCP Server Starting...")
-    print("======================================\n")
+    print("\n======================================", file=sys.stderr)
+    print(" Vertex AI MCP Server Starting...", file=sys.stderr)
+    print("======================================\n", file=sys.stderr)
 
     # ---------------------------------
-    # Test Tools
+    # Test Tools (output to stderr so MCP stdio is not corrupted)
     # ---------------------------------
-    print("Testing MCP Tools...\n")
+    print("Testing MCP Tools...\n", file=sys.stderr)
 
-    print("Addition Test:")
-    print(add_numbers(5, 10))
+    print("Addition Test:", file=sys.stderr)
+    print(add_numbers(5, 10), file=sys.stderr)
 
-    print("\nMultiplication Test:")
-    print(multiply_numbers(4, 6))
+    print("\nMultiplication Test:", file=sys.stderr)
+    print(multiply_numbers(4, 6), file=sys.stderr)
 
-    print("\nWord Count Test:")
-    print(count_words("Hello world from MCP server"))
+    print("\nWord Count Test:", file=sys.stderr)
+    print(count_words("Hello world from MCP server"), file=sys.stderr)
 
-    print("\nCurrent Time:")
-    print(get_current_time())
+    print("\nCurrent Time:", file=sys.stderr)
+    print(get_current_time(), file=sys.stderr)
 
-    print("\nGemini Test:")
-    print(ask_gemini("Explain Artificial Intelligence in one line"))
-
-    print("\nSentiment Test:")
-    print(analyze_sentiment("I love this project"))
-
-    print("\n======================================")
-    print(" MCP Server Running...")
-    print("======================================\n")
+    print("\n======================================", file=sys.stderr)
+    print(" MCP Server Running...", file=sys.stderr)
+    print("======================================\n", file=sys.stderr)
 
     # IMPORTANT FOR CLAUDE DESKTOP
     mcp.run(transport="stdio")
